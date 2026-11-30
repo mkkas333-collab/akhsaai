@@ -211,3 +211,8 @@ h2 { font-size: 1.15rem; margin: 0; }
   #printArea th, #printArea td { border: 1px solid #555; padding: 4px 6px; text-align: start; vertical-align: top; }
   #printArea .sign { margin-top: 40px; display: flex; justify-content: space-between; }
 }
+.btn.sync { font-size: .9rem; }
+.btn.sync::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.btn.sync[data-state="ok"]::before { background: var(--accent); }
+.btn.sync[data-state="needs-login"]::before, .btn.sync[data-state="error"]::before { background: var(--warn); }
+.btn.sync[data-state="syncing"]::before { background: var(--brass); }

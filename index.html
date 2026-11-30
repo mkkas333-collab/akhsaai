@@ -33,6 +33,7 @@
         <span class="sr">بحث في كل السجلات</span>
         <input id="globalSearch" type="search" placeholder="ابحث باسم طالب أو أي كلمة في السجلات">
       </label>
+      <button class="btn sync" id="syncBtn" data-action="syncNow" hidden></button>
       <button class="btn primary" id="quickAdd">سجل جديد</button>
     </header>
     <div id="view"></div>
@@ -76,6 +77,7 @@
 <div id="printArea" aria-hidden="true"></div>
 
 <script src="drawers.js"></script>
+<script src="sync.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

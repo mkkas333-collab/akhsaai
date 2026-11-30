@@ -1,7 +1,7 @@
 /* خزانة الأخصائي — كل البيانات تُحفظ في متصفح هذا الجهاز (IndexedDB) ولا تُرسل لأي مكان. */
 'use strict';
 
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.1.0';
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const today = () => new Date().toISOString().slice(0, 10);
@@ -262,6 +262,15 @@ function viewSettings() {
       </div>
       <p style="margin:14px 0 0"><button class="btn primary" data-action="saveSettings">حفظ الإعدادات</button></p>
     </section>
+    <section class="panel"><h2>المزامنة بين الأجهزة (Google Drive)</h2>
+      ${settings.syncEnabled ? `
+        <p class="hint" style="margin:0 0 12px">مربوط بحساب ${esc(settings.syncEmail || 'جوجل')}. كل تعديل يُرفع إلى Drive تلقائيًا، وأي جهاز آخر مربوط بنفس الحساب يستلمه عند فتح التطبيق.${settings.lastSync ? '<br>آخر مزامنة: ' + esc(new Date(settings.lastSync).toLocaleString('ar-OM')) : ''}</p>
+        <div class="tools"><button class="btn primary" data-action="syncNow">مزامنة الآن</button><button class="btn ghost danger" data-action="syncOff">إيقاف المزامنة في هذا الجهاز</button></div>`
+      : `
+        <p class="hint" style="margin:0 0 12px">اربط التطبيق بحسابك في جوجل ليظهر ما تكتبه في الهاتف على الحاسوب والعكس. تُحفظ البيانات في مجلد مخفي خاص بالتطبيق داخل Drive حسابك.</p>
+        ${GOOGLE_CLIENT_ID ? '' : `<div class="field" style="margin-bottom:12px"><label for="sClient">معرّف عميل جوجل (Client ID)</label><input id="sClient" dir="ltr" value="${esc(settings.googleClientId || '')}" placeholder="xxxx.apps.googleusercontent.com"></div>`}
+        <button class="btn primary" data-action="syncOn">تسجيل الدخول بجوجل وتفعيل المزامنة</button>`}
+    </section>
     <section class="panel"><h2>النسخ الاحتياطي</h2>
       <p class="hint" style="margin:0 0 12px">${settings.lastBackup ? 'آخر نسخة: ' + esc(new Date(settings.lastBackup).toLocaleString('ar-OM')) : 'لم تُؤخذ نسخة بعد.'} النسخة ملف واحد يضم كل السجلات والمرفقات.</p>
       <div class="tools">
@@ -283,6 +292,7 @@ function searchText(r) {
 
 function render() {
   renderCabinet();
+  Sync.paint();
   const v = $('#view');
   if (route.view === 'drawer') v.innerHTML = viewDrawer(route.drawer);
   else if (route.view === 'student') v.innerHTML = viewStudent(route.id);
@@ -380,12 +390,14 @@ async function saveEditor() {
   rec.studentId = sf ? data[sf.key] || null : null;
   await DB.put('records', rec);
   for (const id of editing.removedFiles) await DB.del('files', id);
+  await Sync.markDeleted('files', editing.removedFiles);
   for (const f of editing.pendingFiles) await DB.put('files', { id: f.id, recordId: rec.id, name: f.name, type: f.type, size: f.size, blob: f.blob, addedAt: now });
   await load();
   const wasNew = !editing.record;
   closeEditor();
   toast(wasNew ? 'تم الحفظ في ' + d.name : 'تم حفظ التعديل');
   render();
+  if (Sync.enabled()) Sync.run(Sync.state === 'needs-login');
 }
 
 async function deleteRecord() {
@@ -396,7 +408,10 @@ async function deleteRecord() {
   const files = await DB.byIndex('files', 'recordId', r.id);
   for (const f of files) await DB.del('files', f.id);
   await DB.del('records', r.id);
+  await Sync.markDeleted('records', [r.id]);
+  await Sync.markDeleted('files', files.map((f) => f.id));
   await load();
+  if (Sync.enabled()) Sync.run(Sync.state === 'needs-login');
   closeEditor();
   toast('تم الحذف');
   if (route.view === 'student' && route.id === r.id) go({ view: 'drawer', drawer: 'students' }); else render();
@@ -477,6 +492,7 @@ async function restore(file) {
   await load();
   toast('تم الاسترجاع');
   go({ view: 'home' });
+  Sync.schedule();
 }
 
 /* ---------- متفرقات ---------- */
@@ -536,6 +552,7 @@ document.addEventListener('click', async (e) => {
     sel.insertAdjacentHTML('beforeend', `<option value="${s.id}">${esc(s.data.name)}</option>`);
     sel.value = s.id;
     renderCabinet();
+    Sync.schedule();
     toast('أُضيف الطالب. أكمل بطاقته لاحقًا من درج «بطاقات الطلاب».');
   } else if (t.hasAttribute('data-close')) t.closest('dialog').close();
   else if (t.dataset.action) {
@@ -549,8 +566,16 @@ document.addEventListener('click', async (e) => {
       settings.specialist = $('#sSpec').value.trim();
       settings.year = $('#sYear').value.trim();
       settings.theme = $('#sTheme').value;
-      await saveSettings(); applyTheme(); toast('حُفظت الإعدادات'); render();
+      settings.profileUpdatedAt = new Date().toISOString();
+      await saveSettings(); applyTheme(); toast('حُفظت الإعدادات'); render(); Sync.schedule();
     }
+    else if (a === 'syncNow') Sync.run(true);
+    else if (a === 'syncOn') {
+      const cid = $('#sClient');
+      if (cid) { settings.googleClientId = cid.value.trim(); await saveSettings(); }
+      await Sync.enable(); render(); Sync.init();
+    }
+    else if (a === 'syncOff') Sync.disable();
   }
 });
 function studentPreset(drawerId) {
@@ -614,6 +639,7 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     await load();
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
     render();
+    Sync.init();
   } catch (err) {
     $('#view').innerHTML = `<p class="notice">تعذّر فتح قاعدة البيانات في هذا المتصفح: ${esc(err.message)}</p>`;
   }
