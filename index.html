@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>خزانة الأخصائي</title>
+<meta name="description" content="تنظيم سجلات الأخصائي الاجتماعي المدرسي في أدراج، محفوظة على جهازك.">
+<meta name="theme-color" content="#24393E">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Reem+Kufi:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="shell">
+  <aside class="cabinet" aria-label="الأدراج">
+    <button class="brand" data-go="home">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span class="brand-text"><b>خزانة الأخصائي</b><small id="schoolName">سجلات الأخصائي الاجتماعي</small></span>
+    </button>
+    <nav id="drawerNav"></nav>
+    <div class="cabinet-foot">
+      <button class="foot-btn" data-go="settings">الإعدادات والنسخ الاحتياطي</button>
+    </div>
+  </aside>
+
+  <main id="main" tabindex="-1">
+    <header class="topbar">
+      <label class="search">
+        <span class="sr">بحث في كل السجلات</span>
+        <input id="globalSearch" type="search" placeholder="ابحث باسم طالب أو أي كلمة في السجلات">
+      </label>
+      <button class="btn primary" id="quickAdd">سجل جديد</button>
+    </header>
+    <div id="view"></div>
+  </main>
+</div>
+
+<dialog id="editor" class="editor">
+  <form method="dialog" id="editorForm" novalidate>
+    <header class="ed-head">
+      <div>
+        <p class="ed-drawer" id="edDrawer"></p>
+        <h2 id="edTitle">سجل جديد</h2>
+      </div>
+      <button type="button" class="icon-btn" data-close aria-label="إغلاق">✕</button>
+    </header>
+    <div class="ed-body" id="edBody"></div>
+    <section class="attach">
+      <div class="attach-head">
+        <h3>المرفقات</h3>
+        <label class="btn small">إرفاق ملف<input type="file" id="fileInput" multiple hidden></label>
+      </div>
+      <ul id="fileList" class="file-list"></ul>
+      <p class="hint" id="dropHint">أو اسحب الملفات وأفلتها هنا (PDF، صور، Word…)</p>
+    </section>
+    <footer class="ed-foot">
+      <button type="button" class="btn danger ghost" id="edDelete">حذف</button>
+      <span class="spacer"></span>
+      <button type="button" class="btn ghost" id="edPrint">طباعة</button>
+      <button type="submit" class="btn primary" id="edSave">حفظ</button>
+    </footer>
+  </form>
+</dialog>
+
+<dialog id="picker" class="picker">
+  <h2>في أي درج؟</h2>
+  <div id="pickerList" class="picker-list"></div>
+  <button class="btn ghost" data-close>إلغاء</button>
+</dialog>
+
+<div id="toast" role="status" aria-live="polite"></div>
+<div id="printArea" aria-hidden="true"></div>
+
+<script src="drawers.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
