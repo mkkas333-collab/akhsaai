@@ -5,7 +5,7 @@
    الدمج: لكل سجل يُعتمد الأحدث تعديلًا، والحذف يُسجَّل «شاهدًا» حتى لا يعود السجل المحذوف من جهاز آخر. */
 'use strict';
 
-const GOOGLE_CLIENT_ID = ''; // يُعبّأ بمعرّف العميل من Google Cloud
+const GOOGLE_CLIENT_ID = '421550632391-k59lbq4ekv38bjv61j34ru6untqeohcu.apps.googleusercontent.com';
 const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
 const DATA_NAME = 'akhsaai-data.json';
 const API = 'https://www.googleapis.com/drive/v3/files';
