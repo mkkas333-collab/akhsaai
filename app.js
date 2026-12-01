@@ -1,7 +1,7 @@
 /* خزانة الأخصائي — كل البيانات تُحفظ في متصفح هذا الجهاز (IndexedDB) ولا تُرسل لأي مكان. */
 'use strict';
 
-const APP_VERSION = '1.3.0';
+const APP_VERSION = '1.4.0';
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const today = () => new Date().toISOString().slice(0, 10);
@@ -85,8 +85,12 @@ function displayValue(field, v) {
   if (v === undefined || v === null || v === '') return '';
   if (field.type === 'student') return studentName(v);
   if (field.type === 'date') return fmtDate(v);
+  if (Array.isArray(v)) return field.type === 'rows' ? v.map((r) => r.filter(Boolean).join(' – ')).join('؛ ') : v.join('، ');
+  if (typeof v === 'object') return '';
   return String(v);
 }
+const LAYOUT = new Set(['section', 'sub']);
+const dataFields = (d) => d.fields.filter((f) => !LAYOUT.has(f.type));
 function recordTitle(r) {
   const d = drawerById[r.drawer];
   const f = d.fields.find((x) => x.key === d.title);
@@ -103,7 +107,7 @@ function isClosed(r) {
   return d.statusKey && (d.closedValues || []).includes(r.data[d.statusKey]);
 }
 function recordDate(r) {
-  return r.data.date || r.data.start || r.createdAt?.slice(0, 10) || '';
+  return r.data.date || r.data.interviewDate || r.data.start || r.createdAt?.slice(0, 10) || '';
 }
 function cardHTML(r, { showDrawer = false } = {}) {
   const d = drawerById[r.drawer];
@@ -194,6 +198,16 @@ function viewHome() {
     </div>`;
 }
 
+function filteredList(id) {
+  const q = (route.q || '').trim();
+  const filt = route.filter || {};
+  let list = records.filter((r) => r.drawer === id);
+  for (const [k, v] of Object.entries(filt)) if (v) list = list.filter((r) => r.data[k] === v);
+  if (route.student) list = list.filter((r) => r.studentId === route.student);
+  if (q) list = list.filter((r) => searchText(r).includes(q));
+  return list;
+}
+const currentList = () => filteredList(route.drawer).sort((a, b) => recordDate(a).localeCompare(recordDate(b)));
 function viewDrawer(id) {
   const d = drawerById[id];
   const q = (route.q || '').trim();
@@ -214,7 +228,7 @@ function viewDrawer(id) {
       <div class="tools">
         ${d.importable ? '<label class="btn">استيراد من Excel<input type="file" accept=".xlsx,.xls,.csv" data-action-file="import" hidden></label>' : ''}
         <button class="btn" data-action="csv">تصدير إلى Excel</button>
-        ${d.form ? '<button class="btn" data-action="printForm">طباعة بنموذج السجل</button>' : '<button class="btn" data-action="printList">طباعة السجل</button>'}
+        ${d.form ? '<button class="btn" data-action="printForm">طباعة بنموذج السجل</button>' : d.caseForm ? '<button class="btn" data-action="printSummary">طباعة ملخص الحالات</button>' : '<button class="btn" data-action="printList">طباعة السجل</button>'}
         <button class="btn primary" data-new="${id}">إضافة إلى ${esc(d.name)}</button>
       </div>
     </div>
@@ -280,6 +294,14 @@ function viewSettings() {
       </div>
       <p style="margin:14px 0 0"><button class="btn primary" data-action="saveSettings">حفظ الإعدادات</button></p>
     </section>
+    <section class="panel"><h2>شعارات الترويسة</h2>
+      <p class="hint" style="margin:0 0 12px">تظهر في رأس «ملخص الحالات». الشعار الأيمن عادةً شعار الوزارة والمديرية، والأيسر شعار الإرشاد والتوعية.</p>
+      <div class="logos">
+        ${['logoRight', 'logoLeft'].map((k) => `<div class="logo-slot">${settings[k] ? `<img src="${settings[k]}" alt="">` : '<span class="hint">لا يوجد</span>'}
+          <label class="btn small">${k === 'logoRight' ? 'الشعار الأيمن' : 'الشعار الأيسر'}<input type="file" accept="image/*" data-logo="${k}" hidden></label>
+          ${settings[k] ? `<button class="btn small ghost danger" data-action="rmLogo" data-k="${k}">إزالة</button>` : ''}</div>`).join('')}
+      </div>
+    </section>
     <section class="panel"><h2>المزامنة بين الأجهزة (Google Drive)</h2>
       ${settings.syncEnabled ? `
         <p class="hint" style="margin:0 0 12px">مربوط بحساب ${esc(settings.syncEmail || 'جوجل')}. كل تعديل يُرفع إلى Drive تلقائيًا، وأي جهاز آخر مربوط بنفس الحساب يستلمه عند فتح التطبيق.${settings.lastSync ? '<br>آخر مزامنة: ' + esc(new Date(settings.lastSync).toLocaleString('ar-OM')) : ''}</p>
@@ -305,7 +327,7 @@ function viewSettings() {
 
 function searchText(r) {
   const d = drawerById[r.drawer];
-  return d.fields.map((f) => displayValue(f, r.data[f.key])).join(' ') + ' ' + d.name;
+  return dataFields(d).map((f) => displayValue(f, r.data[f.key])).join(' ') + ' ' + d.name;
 }
 
 function render() {
@@ -327,11 +349,40 @@ function go(r) {
 }
 
 /* ---------- المحرّر ---------- */
-function fieldHTML(f, v) {
+function fieldHTML(f, v, data = {}) {
+  if (f.type === 'section') return `<h3 class="ed-section">${esc(f.label)}</h3>`;
+  if (f.type === 'sub') return `<h4 class="ed-sub">${esc(f.label)}</h4>`;
   const id = 'f_' + f.key;
   const req = f.required ? ' <span class="req">*</span>' : '';
-  const wide = f.type === 'textarea' ? ' wide' : '';
+  const wide = (f.type === 'textarea' || f.wide || ['radio', 'checks', 'rows', 'scale', 'yesnoTable'].includes(f.type) && (f.type !== 'radio' || f.options.length > 3 || f.detail)) ? ' wide' : '';
   let input;
+  if (f.type === 'radio' || f.type === 'checks') {
+    const sel = f.type === 'checks' ? (Array.isArray(v) ? v : []) : [v];
+    const det = f.detail ? `<input class="detail" name="${f.key}_d" value="${esc(data[f.key + '_d'] || '')}" placeholder="${f.type === 'radio' && f.options.includes('نعم') ? 'في حالة الإجابة بنعم، تذكر' : 'يذكر'}">` : '';
+    input = `<div class="choices" role="${f.type === 'radio' ? 'radiogroup' : 'group'}" aria-label="${esc(f.label)}">${f.options.map((o) => `<label class="choice"><input type="${f.type === 'radio' ? 'radio' : 'checkbox'}" name="${f.key}" value="${esc(o)}" ${sel.includes(o) ? 'checked' : ''}><span>${esc(o)}</span></label>`).join('')}${det}</div>`;
+    return `<div class="field${wide}"><span class="lbl">${esc(f.label)}${req}</span>${input}</div>`;
+  }
+  if (f.type === 'yesnoTable') {
+    const val = v && typeof v === 'object' ? v : {};
+    input = `<table class="ftable"><thead><tr><th>م</th><th>${esc(f.head || '')}</th><th>نعم</th><th>لا</th><th>في حالة الإجابة بنعم، تذكر</th></tr></thead><tbody>${f.items.map((it, i) => {
+      const c = val[i] || {};
+      return `<tr><td>${i + 1}</td><td>${esc(it)}</td><td><input type="radio" name="${f.key}__${i}" value="نعم" ${c.v === 'نعم' ? 'checked' : ''} aria-label="نعم"></td><td><input type="radio" name="${f.key}__${i}" value="لا" ${c.v === 'لا' ? 'checked' : ''} aria-label="لا"></td><td><input name="${f.key}__${i}_d" value="${esc(c.d || '')}"></td></tr>`;
+    }).join('')}</tbody></table>`;
+    return `<div class="field wide"><span class="lbl">${esc(f.label)}</span>${input}</div>`;
+  }
+  if (f.type === 'scale') {
+    const val = v && typeof v === 'object' ? v : {};
+    const nums = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+    input = `<p class="hint" style="margin:0 0 6px">${esc(f.hint || '')}</p><div class="scroll-x"><table class="ftable scale" data-warn="${f.warn}"><thead><tr><th>م</th><th>${esc(f.head || '')}</th><th colspan="10">${esc(f.low)} ← → ${esc(f.high)}</th></tr><tr><th></th><th></th>${nums.map((n) => `<th>${n}</th>`).join('')}</tr></thead><tbody>${f.items.map((it, i) => `<tr><td>${i + 1}</td><td>${esc(it)}</td>${nums.map((n) => `<td><input type="radio" name="${f.key}__${i}" value="${n}" ${Number(val[i]) === n ? 'checked' : ''} aria-label="${esc(it)}: ${n}"></td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+    return `<div class="field wide"><span class="lbl">${esc(f.label)}</span>${input}</div>`;
+  }
+  if (f.type === 'rows') {
+    const rows = Array.isArray(v) ? v : [];
+    const n = Math.max(f.count || 1, rows.length + (f.fixed ? 0 : 1));
+    const dl = f.suggest0 ? `<datalist id="dl_${f.key}_0">${f.suggest0.map((o) => `<option value="${esc(o)}"></option>`).join('')}</datalist>` : '';
+    input = `<div class="scroll-x"><table class="ftable rows" data-rows="${f.key}"><thead><tr><th>م</th>${f.cols.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${Array.from({ length: n }, (_, i) => rowHTML(f, i, rows[i] || [])).join('')}</tbody></table></div>${f.fixed ? '' : `<button type="button" class="btn small" data-add-row="${f.key}">+ صف</button>`}${dl}`;
+    return `<div class="field wide"><span class="lbl">${esc(f.label)}</span>${input}</div>`;
+  }
   const sugg = f.suggest ? `<datalist id="dl_${f.key}">${f.suggest.map((o) => `<option value="${esc(o)}"></option>`).join('')}</datalist>` : '';
   if (f.type === 'textarea') input = `<textarea id="${id}" name="${f.key}" rows="${f.rows || 3}" placeholder="${esc(f.placeholder || '')}">${esc(v)}</textarea>${f.suggest ? `<select class="suggest" data-suggest-for="${id}"><option value="">اختر صيغة جاهزة…</option>${f.suggest.map((o) => `<option>${esc(o)}</option>`).join('')}</select>` : ''}`;
   else if (f.type === 'select') {
@@ -349,6 +400,10 @@ function fieldHTML(f, v) {
   return `<div class="field${wide}"><label for="${id}">${esc(f.label)}${req}</label>${input}</div>`;
 }
 
+function rowHTML(f, i, row) {
+  return `<tr><td>${i + 1}</td>${f.cols.map((c, j) => `<td><input data-col="${j}" value="${esc(row[j] || '')}" aria-label="${esc(c)} ${i + 1}" ${j === 0 && f.suggest0 ? `list="dl_${f.key}_0"` : ''} ${/تاريخ/.test(c) ? 'type="date"' : ''}></td>`).join('')}</tr>`;
+}
+
 async function openEditor(drawerId, record = null, preset = {}) {
   const d = drawerById[drawerId];
   const data = record ? { ...record.data } : {};
@@ -357,7 +412,8 @@ async function openEditor(drawerId, record = null, preset = {}) {
   editing = { drawer: drawerId, record, pendingFiles: [], removedFiles: [] };
   $('#edDrawer').textContent = d.name;
   $('#edTitle').textContent = record ? recordTitle(record) : 'سجل جديد';
-  $('#edBody').innerHTML = d.fields.map((f) => fieldHTML(f, data[f.key] ?? '')).join('');
+  $('#edBody').innerHTML = d.fields.map((f) => fieldHTML(f, data[f.key] ?? '', data)).join('');
+  $('#edSummary').hidden = !d.caseForm || !record;
   $('#edDelete').hidden = !record;
   $('#edPrint').hidden = !record;
   await renderFiles();
@@ -390,8 +446,35 @@ function addFiles(fileList) {
 function readForm() {
   const d = drawerById[editing.drawer];
   const data = {};
+  const body = $('#edBody');
+  const radio = (name) => $(`input[name="${CSS.escape(name)}"]:checked`, body)?.value || '';
+  const text = (name) => ($(`[name="${CSS.escape(name)}"]`, body)?.value || '').trim();
   for (const f of d.fields) {
-    const el = $(`[name="${f.key}"]`, $('#edBody'));
+    if (LAYOUT.has(f.type)) continue;
+    if (f.type === 'radio') {
+      const v = radio(f.key); if (v) data[f.key] = v;
+      if (f.detail && text(f.key + '_d')) data[f.key + '_d'] = text(f.key + '_d');
+      continue;
+    }
+    if (f.type === 'checks') {
+      const v = [...body.querySelectorAll(`input[name="${CSS.escape(f.key)}"]:checked`)].map((x) => x.value);
+      if (v.length) data[f.key] = v; continue;
+    }
+    if (f.type === 'yesnoTable' || f.type === 'scale') {
+      const o = {};
+      f.items.forEach((_, i) => {
+        const v = radio(`${f.key}__${i}`);
+        if (f.type === 'scale') { if (v) o[i] = Number(v); }
+        else { const det = text(`${f.key}__${i}_d`); if (v || det) o[i] = { v, d: det }; }
+      });
+      if (Object.keys(o).length) data[f.key] = o; continue;
+    }
+    if (f.type === 'rows') {
+      const rows = [...body.querySelectorAll(`[data-rows="${f.key}"] tbody tr`)].map((tr) => [...tr.querySelectorAll('input')].map((x) => x.value.trim()));
+      while (rows.length && rows[rows.length - 1].every((c) => !c)) rows.pop();
+      if (rows.length) data[f.key] = rows; continue;
+    }
+    const el = $(`[name="${f.key}"]`, body);
     let v = el ? el.value.trim() : '';
     if (f.type === 'student' && v) {
       const s = students().find((x) => studentLabel(x) === v) || (students().filter((x) => x.data.name === v).length === 1 ? students().find((x) => x.data.name === v) : null);
@@ -459,7 +542,7 @@ function doPrint(html) {
 }
 function recordDL(r) {
   const d = drawerById[r.drawer];
-  return `<dl>${d.fields.filter((f) => r.data[f.key] !== undefined && r.data[f.key] !== '').map((f) => `<dt>${esc(f.label)}</dt><dd>${esc(displayValue(f, r.data[f.key]))}</dd>`).join('')}</dl>`;
+  return `<dl>${dataFields(d).filter((f) => r.data[f.key] !== undefined && r.data[f.key] !== '').map((f) => `<dt>${esc(f.label)}</dt><dd>${esc(displayValue(f, r.data[f.key]))}</dd>`).join('')}</dl>`;
 }
 function printRecord(r) { doPrint(printHead(drawerById[r.drawer].name) + recordDL(r) + printSign()); }
 const CLASS_COL = { key: '__class', label: 'الصف / الشعبة', type: 'class' };
@@ -472,8 +555,69 @@ function printList(drawerId) {
   const d = drawerById[drawerId];
   const list = records.filter((r) => r.drawer === drawerId).sort((a, b) => recordDate(a).localeCompare(recordDate(b)));
   if (drawerId === 'students') list.sort(byClassName);
-  const cols = withClass(d.fields.filter((f) => f.type !== 'textarea')).slice(0, 8);
+  const cols = withClass(dataFields(d).filter((f) => !['textarea', 'rows', 'scale', 'yesnoTable'].includes(f.type))).slice(0, 8);
   doPrint(printHead('سجل ' + d.name) + `<table><thead><tr><th>م</th>${cols.map((f) => `<th>${esc(f.label)}</th>`).join('')}</tr></thead><tbody>${list.map((r, i) => `<tr><td>${i + 1}</td>${cols.map((f) => `<td>${esc(cellValue(f, r))}</td>`).join('')}</tr>`).join('')}</tbody></table>` + printSign());
+}
+const box = (on) => on ? '☑' : '☐';
+const dots = (v) => v ? `<span class="pv">${esc(v)}</span>` : '<span class="pv empty"></span>';
+function caseStudentInfo(r) {
+  const s = records.find((x) => x.id === r.studentId);
+  return { name: s ? s.data.name : '', cls: s ? classOf(s) : '', no: s ? s.data.studentNo || '' : '', sd: s ? s.data : {} };
+}
+function printCase(r) {
+  const d = drawerById.cases, v = r.data, info = caseStudentInfo(r);
+  const pick = (k) => v[k] ?? (d.fields.find((f) => f.key === k)?.from ? info.sd[d.fields.find((f) => f.key === k).from] : '');
+  let html = `<style>@page { size: A4 portrait; margin: 12mm; }</style>
+    <div class="cs-head"><div class="cs-title">استمارة دراسة حالة طالب للصفوف (5-12)</div><div class="cs-secret">سري</div></div>`;
+  const line = (label, val) => `<div class="pl"><b>${esc(label)}:</b> ${dots(val)}</div>`;
+  for (const f of d.fields) {
+    if (['status', 'nextFollow', 'closing', 'summaryDesc', 'summaryServices'].includes(f.key)) continue;
+    if (f.type === 'section') { if (/ملخص|متابعة الملف/.test(f.label)) continue; html += `<div class="cs-sec">${esc(f.label)}</div>`; continue; }
+    if (f.type === 'sub') { html += `<div class="cs-sub">${esc(f.label)}</div>`; continue; }
+    const val = pick(f.key);
+    if (f.key === 'student') { html += line('اسم الطالب', info.name) + line('الصف / الفصل', info.cls); continue; }
+    if (f.key === 'brothers') { html += `<div class="pl"><b>عدد الإخوة:</b> ذكور ( ${esc(v.brothers ?? '')} ) إناث ( ${esc(v.sisters ?? '')} )</div>`; continue; }
+    if (f.key === 'sisters') continue;
+    if (f.type === 'radio' || f.type === 'checks') {
+      const sel = f.type === 'checks' ? (val || []) : [val];
+      html += `<div class="pl"><b>${esc(f.label)}:</b> <span class="opts">${f.options.map((o) => `<span>${box(sel.includes(o))} ${esc(o)}</span>`).join('')}</span>${f.detail && v[f.key + '_d'] ? ` (${esc(v[f.key + '_d'])})` : ''}</div>`;
+      continue;
+    }
+    if (f.type === 'yesnoTable') {
+      const o = val || {};
+      html += `<div class="pl"><b>${esc(f.label)}:</b></div><table class="pt"><thead><tr><th>م</th><th>${esc(f.head)}</th><th>نعم</th><th>لا</th><th>في حالة الإجابة بنعم، تذكر</th></tr></thead><tbody>${f.items.map((it, i) => `<tr><td>${i + 1}</td><td class="tl">${esc(it)}</td><td>${o[i]?.v === 'نعم' ? '✓' : ''}</td><td>${o[i]?.v === 'لا' ? '✓' : ''}</td><td class="tl">${esc(o[i]?.d || '')}</td></tr>`).join('')}</tbody></table>`;
+      continue;
+    }
+    if (f.type === 'scale') {
+      const o = val || {};
+      html += `<div class="pl"><b>${esc(f.label)}:</b> <small>(${esc(f.low)} 1 ← 10 ${esc(f.high)})</small></div><table class="pt"><thead><tr><th>م</th><th>${esc(f.head)}</th><th>الدرجة</th></tr></thead><tbody>${f.items.map((it, i) => `<tr><td>${i + 1}</td><td class="tl">${esc(it)}</td><td>${esc(o[i] ?? '')}</td></tr>`).join('')}</tbody></table>`;
+      continue;
+    }
+    if (f.type === 'rows') {
+      const rows = val || [];
+      const n = Math.max(f.count || 1, rows.length);
+      html += `<div class="pl"><b>${esc(f.label)}:</b></div><table class="pt"><thead><tr><th>م</th>${f.cols.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${Array.from({ length: n }, (_, i) => `<tr><td>${i + 1}</td>${f.cols.map((c, j) => `<td class="tl">${esc(/تاريخ/.test(c) && rows[i]?.[j] ? fmtDate(rows[i][j]) : rows[i]?.[j] || '')}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+      continue;
+    }
+    if (f.type === 'textarea') { html += `<div class="pl"><b>${esc(f.label)}:</b></div><div class="pbox">${esc(val || '')}</div>`; continue; }
+    html += line(f.label, displayValue(f, val));
+  }
+  html += `<div class="sign"><span>اسم الأخصائي الاجتماعي: ${esc(settings.specialist || '................')}</span><span>التوقيع: ................</span></div>`;
+  doPrint(`<div class="case-print">${html}</div>`);
+}
+function caseSummaryRow(r, i) {
+  const v = r.data, info = caseStudentInfo(r);
+  const services = v.summaryServices || [ (v.programs || []).join('، '), v.recommendations ].filter(Boolean).join(' — ');
+  const code = info.no ? `<span class="digits">${[...info.no].map((c) => `<i>${esc(c)}</i>`).join('')}</span>` : '';
+  return `<tr><td>${i + 1}</td><td>${code}</td><td>${esc(info.cls)}</td><td class="tl">${esc(v.summaryDesc || v.description || '')}</td><td>${esc((v.classification || []).join('، '))}</td><td class="tl">${esc(services)}</td></tr>`;
+}
+function printSummary(list) {
+  const logo = (k) => settings[k] ? `<img src="${settings[k]}" alt="">` : '';
+  doPrint(`<style>@page { size: A4 landscape; margin: 12mm; }</style>
+    <div class="sum-head"><div>${logo('logoRight')}</div><div class="sum-title"><mark>نموذج ملخص للحالات الفردية بين الأخصائي الاجتماعي والمشرف فقط</mark></div><div>${logo('logoLeft')}</div></div>
+    <div class="sum-meta"><b>اسم المدرسة:</b> ${esc(settings.school || '..............................')}<br><b>اسم الأخصائي:</b> ${esc(settings.specialist || '..............................')}</div>
+    <table class="pt sum"><thead><tr><th style="width:3%">م</th><th style="width:20%">رمز الحالة</th><th style="width:6%">الصف</th><th style="width:27%">وصف الحالة</th><th style="width:12%">تصنيف الحالة</th><th>الخدمات المقدمة / ملاحظات</th></tr></thead>
+    <tbody>${list.map(caseSummaryRow).join('')}</tbody></table>`);
 }
 function printForm(drawerId) {
   const d = drawerById[drawerId];
@@ -506,7 +650,7 @@ function exportCSV(drawerId) {
   const d = drawerById[drawerId];
   const list = records.filter((r) => r.drawer === drawerId);
   const cell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const cols = withClass(d.fields);
+  const cols = withClass(dataFields(d).filter((f) => !['scale', 'yesnoTable'].includes(f.type)));
   const rows = [cols.map((f) => cell(f.label)).join(',')]
     .concat(list.map((r) => cols.map((f) => cell(cellValue(f, r))).join(',')));
   download(`${d.name} - ${today()}.csv`, '﻿' + rows.join('\r\n'), 'text/csv;charset=utf-8');
@@ -566,6 +710,26 @@ async function restore(file) {
 }
 
 /* ---------- متفرقات ---------- */
+function shrinkImage(url, max = 500) {
+  return new Promise((res) => {
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      res(c.toDataURL('image/png'));
+    };
+    img.onerror = () => res(url);
+    img.src = url;
+  });
+}
+// الضغط على خيار محدد مسبقًا يلغي تحديده
+let radioWas = null;
+document.addEventListener('pointerdown', (e) => { const r = e.target.closest('label.choice')?.querySelector('input[type=radio]') || (e.target.matches?.('input[type=radio]') ? e.target : null); radioWas = r && r.checked ? r : null; });
+document.addEventListener('click', (e) => {
+  const r = e.target.matches?.('input[type=radio]') ? e.target : null;
+  if (r && radioWas === r) { r.checked = false; radioWas = null; }
+});
 let toastTimer;
 function toast(msg, action) {
   const t = $('#toast');
@@ -592,6 +756,8 @@ function pickDrawer() {
 
 /* ---------- الأحداث ---------- */
 document.addEventListener('click', async (e) => {
+  const addRow = e.target.closest('[data-add-row]');
+  if (addRow) { const f = drawerById[editing.drawer].fields.find((x) => x.key === addRow.dataset.addRow); const tb = $(`[data-rows="${f.key}"] tbody`); tb.insertAdjacentHTML('beforeend', rowHTML(f, tb.children.length, [])); return; }
   const t = e.target.closest('[data-go],[data-drawer],[data-open],[data-new],[data-student],[data-action],[data-close],[data-remove-file],[data-quick-student]');
   if (!t) return;
   if (t.dataset.go) go({ view: t.dataset.go });
@@ -631,6 +797,7 @@ document.addEventListener('click', async (e) => {
     else if (a === 'csv') exportCSV(route.drawer);
     else if (a === 'printList') printList(route.drawer);
     else if (a === 'printForm') printForm(route.drawer);
+    else if (a === 'printSummary') printSummary(currentList());
     else if (a === 'printStudent') printStudent(t.dataset.id);
     else if (a === 'saveSettings') {
       settings.school = $('#sSchool').value.trim();
@@ -647,6 +814,7 @@ document.addEventListener('click', async (e) => {
       await Sync.enable(); render(); Sync.init();
     }
     else if (a === 'syncOff') Sync.disable();
+    else if (a === 'rmLogo') { delete settings[t.dataset.k]; await saveSettings(); render(); }
   }
 });
 function studentPreset(drawerId) {
@@ -665,6 +833,19 @@ document.addEventListener('change', (e) => {
   else if (t.matches('[data-action-file="restore"]') && t.files[0]) restore(t.files[0]);
   else if (t.matches('[data-action-file="import"]') && t.files[0]) { Importer.open(t.files[0]); t.value = ''; }
   else if (t.id === 'fileInput') { addFiles(t.files); t.value = ''; }
+  else if (t.matches('[data-student-input]') && editing) {
+    const s = students().find((x) => studentLabel(x) === t.value.trim());
+    if (s) for (const f of drawerById[editing.drawer].fields) {
+      if (!f.from || !s.data[f.from]) continue;
+      const el = $(`[name="${f.key}"]`, $('#edBody'));
+      if (el && !el.value) el.value = s.data[f.from];
+    }
+  }
+  else if (t.matches('[data-logo]') && t.files[0]) {
+    const fr = new FileReader();
+    fr.onload = async () => { settings[t.dataset.logo] = await shrinkImage(fr.result); await saveSettings(); render(); toast('حُفظ الشعار'); };
+    fr.readAsDataURL(t.files[0]);
+  }
   else if (t.matches('[data-suggest-for]') && t.value) { $('#' + t.dataset.suggestFor).value = t.value; t.value = ''; }
 });
 let qTimer;
@@ -681,7 +862,13 @@ document.addEventListener('input', (e) => {
 $('#impGo').addEventListener('click', () => Importer.run());
 $('#editorForm').addEventListener('submit', (e) => { e.preventDefault(); saveEditor(); });
 $('#edDelete').addEventListener('click', deleteRecord);
-$('#edPrint').addEventListener('click', () => { try { printRecord({ ...editing.record, data: readForm() }); } catch (e) { toast(e.message); } });
+$('#edPrint').addEventListener('click', () => {
+  try {
+    const rec = { ...editing.record, data: readForm() };
+    if (drawerById[editing.drawer].caseForm) printCase(rec); else printRecord(rec);
+  } catch (e) { toast(e.message); }
+});
+$('#edSummary').addEventListener('click', () => { try { printSummary([{ ...editing.record, data: readForm() }]); } catch (e) { toast(e.message); } });
 $('#quickAdd').addEventListener('click', () => {
   if (route.view === 'drawer') openEditor(route.drawer, null);
   else pickDrawer();
