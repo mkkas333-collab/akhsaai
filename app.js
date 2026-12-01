@@ -1,7 +1,7 @@
 /* خزانة الأخصائي — كل البيانات تُحفظ في متصفح هذا الجهاز (IndexedDB) ولا تُرسل لأي مكان. */
 'use strict';
 
-const APP_VERSION = '1.4.0';
+const APP_VERSION = '1.5.0';
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const today = () => new Date().toISOString().slice(0, 10);
@@ -294,6 +294,14 @@ function viewSettings() {
       </div>
       <p style="margin:14px 0 0"><button class="btn primary" data-action="saveSettings">حفظ الإعدادات</button></p>
     </section>
+    <section class="panel"><h2>مساعد الصياغة (الذكاء الاصطناعي)</h2>
+      <p class="hint" style="margin:0 0 12px">زر «✦ صياغة» بجانب كل خانة نصية: يعيد صياغة ما كتبته بفصحى مهنية، أو يقترح نصًا من بيانات الاستمارة إذا كانت الخانة فارغة. قبل الإرسال يحذف التطبيق اسم الطالب وأسماء الأسرة وأرقام الهواتف والأرقام المدنية.</p>
+      ${AI.key() ? `<p style="margin:0 0 10px">المفتاح محفوظ في هذا الجهاز: <code dir="ltr">${esc(AI.key().slice(0, 10))}…${esc(AI.key().slice(-4))}</code></p>
+        <div class="tools"><button class="btn" data-action="aiTest">اختبار الاتصال</button><button class="btn ghost danger" data-action="aiRemove">حذف المفتاح</button></div>`
+      : `<div class="field" style="margin-bottom:10px"><label for="sAiKey">مفتاح Claude API</label><input id="sAiKey" type="password" dir="ltr" autocomplete="off" placeholder="sk-ant-..."></div>
+        <div class="tools"><button class="btn primary" data-action="aiSave">حفظ المفتاح</button></div>
+        <p class="hint" style="margin:10px 0 0">بدون مفتاح يعمل الزر أيضًا: ينسخ لك طلبًا جاهزًا تلصقه في تطبيق Claude. المفتاح تنشئه من console.anthropic.com، ويُحفظ في هذا الجهاز فقط ولا يدخل في النسخة الاحتياطية ولا المزامنة.</p>`}
+    </section>
     <section class="panel"><h2>شعارات الترويسة</h2>
       <p class="hint" style="margin:0 0 12px">تظهر في رأس «ملخص الحالات». الشعار الأيمن عادةً شعار الوزارة والمديرية، والأيسر شعار الإرشاد والتوعية.</p>
       <div class="logos">
@@ -397,6 +405,7 @@ function fieldHTML(f, v, data = {}) {
   } else {
     input = `<input id="${id}" name="${f.key}" type="${f.type}" value="${esc(v)}" placeholder="${esc(f.placeholder || '')}" ${f.suggest ? `list="dl_${f.key}" autocomplete="off"` : ''} ${f.type === 'number' ? 'min="0" inputmode="numeric"' : ''}>${sugg}`;
   }
+  if (f.type === 'textarea') return `<div class="field${wide}"><div class="lbl-row"><label for="${id}">${esc(f.label)}${req}</label>${aiButton(f)}</div>${input}</div>`;
   return `<div class="field${wide}"><label for="${id}">${esc(f.label)}${req}</label>${input}</div>`;
 }
 
@@ -814,6 +823,9 @@ document.addEventListener('click', async (e) => {
       await Sync.enable(); render(); Sync.init();
     }
     else if (a === 'syncOff') Sync.disable();
+    else if (a === 'aiSave') { const k = $('#sAiKey').value.trim(); if (!/^sk-ant-/.test(k)) { toast('المفتاح يبدأ عادةً بـ sk-ant-'); return; } AI.setKey(k); render(); toast('حُفظ المفتاح في هذا الجهاز'); }
+    else if (a === 'aiRemove') { if (confirm('حذف مفتاح Claude من هذا الجهاز؟')) { AI.setKey(''); AI.client = null; render(); } }
+    else if (a === 'aiTest') { t.disabled = true; try { const r = await AI.test(); toast('الاتصال يعمل: ' + r); } catch (err) { toast(AI.explain(err)); } finally { t.disabled = false; } }
     else if (a === 'rmLogo') { delete settings[t.dataset.k]; await saveSettings(); render(); }
   }
 });

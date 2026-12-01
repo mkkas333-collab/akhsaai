@@ -1,8 +1,8 @@
 /* عامل الخدمة: يجعل التطبيق يعمل دون إنترنت ويجلب آخر تحديث عند الاتصال.
    عند كل تحديث للتطبيق: غيّر رقم VERSION ليظهر للمستخدم تنبيه «وصل تحديث». */
-const VERSION = 'v1.4.0';
+const VERSION = 'v1.5.0';
 const CACHE = 'akhsaai-' + VERSION;
-const SHELL = ['./', 'index.html', 'app.css', 'app.js', 'drawers.js', 'sync.js', 'import.js', 'vendor/xlsx.full.min.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
+const SHELL = ['./', 'index.html', 'app.css', 'app.js', 'drawers.js', 'sync.js', 'import.js', 'vendor/xlsx.full.min.js', 'ai.js', 'vendor/anthropic-sdk.min.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

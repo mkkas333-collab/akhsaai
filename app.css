@@ -202,6 +202,13 @@ h2 { font-size: 1.15rem; margin: 0; }
 .logo-slot { display: grid; gap: 8px; justify-items: start; }
 .logo-slot img { height: 70px; background: #fff; padding: 4px; border-radius: 6px; border: 1px solid var(--line); }
 
+.lbl-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ai-btn { border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--line)); background: transparent; color: var(--accent); border-radius: 99px; padding: 1px 10px; font-size: .82rem; cursor: pointer; }
+.ai-btn:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.ai-btn:disabled { opacity: .6; cursor: wait; }
+.ai-out { margin-top: 8px; padding: 10px; border: 1px dashed var(--accent); border-radius: 8px; background: color-mix(in srgb, var(--accent) 6%, var(--sheet)); display: grid; gap: 8px; }
+.ai-out textarea { width: 100%; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--sheet); line-height: 1.8; }
+
 /* الإعدادات */
 .settings-grid { display: grid; gap: 18px; max-width: 760px; }
 .settings-grid .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
