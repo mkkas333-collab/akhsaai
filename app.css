@@ -171,6 +171,12 @@ h2 { font-size: 1.15rem; margin: 0; }
 .picker-list { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 14px 0; }
 .picker-list button { text-align: start; }
 
+.importer { width: min(760px, 96vw); max-height: 92vh; }
+.imp-preview { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; }
+.imp-preview table { border-collapse: collapse; width: 100%; font-size: .88rem; }
+.imp-preview th, .imp-preview td { padding: 6px 10px; border-bottom: 1px solid var(--line); text-align: start; white-space: nowrap; }
+.imp-preview th { background: var(--paper); font-weight: 600; }
+
 /* الإعدادات */
 .settings-grid { display: grid; gap: 18px; max-width: 760px; }
 .settings-grid .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }

@@ -5,16 +5,19 @@
    closedValues    ← قيم الحالة التي تعني أن الملف أُغلق فلا تظهر متابعته */
 
 const STATUS_OPEN = ['مفتوحة', 'قيد المتابعة', 'مغلقة'];
+const GRADES = ['الأول','الثاني','الثالث','الرابع','الخامس','السادس','السابع','الثامن','التاسع','العاشر','الحادي عشر','الثاني عشر'];
+const TERMS = ['الفصل الأول','الفصل الثاني','نهاية العام'];
 
 const DRAWERS = [
   {
-    id: 'students', name: 'بطاقات الطلاب', group: 'الطلاب',
-    desc: 'البيانات الأساسية لكل طالب، وإليها تُربط بقية السجلات.',
+    id: 'students', name: 'سجل طلاب المدرسة', group: 'الرعاية الاجتماعية',
+    desc: 'قائمة كل طلاب المدرسة وبياناتهم الأساسية، وإليها تُربط بقية السجلات. تقدر تستوردها من ملف Excel.',
+    importable: true,
     title: 'name', meta: ['grade', 'section', 'guardianPhone'],
     fields: [
       { key: 'name', label: 'اسم الطالب', type: 'text', required: true },
       { key: 'studentNo', label: 'رقم الطالب / الرقم المدني', type: 'text' },
-      { key: 'grade', label: 'الصف', type: 'select', options: ['الأول','الثاني','الثالث','الرابع','الخامس','السادس','السابع','الثامن','التاسع','العاشر','الحادي عشر','الثاني عشر'] },
+      { key: 'grade', label: 'الصف', type: 'select', options: GRADES },
       { key: 'section', label: 'الشعبة', type: 'text' },
       { key: 'birth', label: 'تاريخ الميلاد', type: 'date' },
       { key: 'guardian', label: 'اسم ولي الأمر وصلته', type: 'text' },
@@ -24,6 +27,69 @@ const DRAWERS = [
       { key: 'economic', label: 'الوضع الاقتصادي', type: 'select', options: ['جيد','متوسط','محدود','مستفيد من الضمان الاجتماعي'] },
       { key: 'health', label: 'الحالة الصحية', type: 'textarea', rows: 2 },
       { key: 'notes', label: 'ملاحظات', type: 'textarea' },
+    ],
+  },
+  {
+    id: 'health', name: 'الحالات الصحية', group: 'الرعاية الاجتماعية',
+    desc: 'الطلاب ذوو الحالات الصحية وما يلزم مراعاته في المدرسة.',
+    title: 'student', meta: ['condition', 'updated'],
+    fields: [
+      { key: 'student', label: 'الطالب', type: 'student', required: true },
+      { key: 'condition', label: 'نوع الحالة', type: 'select', options: ['مرض مزمن','سكري','ربو','أمراض القلب','الصرع','فقر الدم المنجلي / الثلاسيميا','حساسية شديدة','إعاقة حركية','إعاقة سمعية','إعاقة بصرية','اضطراب نمائي أو تعلّمي','حالة نفسية','أخرى'] },
+      { key: 'diagnosis', label: 'وصف الحالة / التشخيص', type: 'textarea', rows: 2 },
+      { key: 'medication', label: 'الأدوية والتعليمات', type: 'textarea', rows: 2 },
+      { key: 'emergency', label: 'ما يُعمل في حالة الطوارئ', type: 'textarea', rows: 2 },
+      { key: 'accommodations', label: 'ما يُراعى في الحصص والاختبارات', type: 'textarea', rows: 2 },
+      { key: 'report', label: 'التقرير الطبي', type: 'select', options: ['مرفق','مطلوب من ولي الأمر','لا يوجد'] },
+      { key: 'updated', label: 'تاريخ آخر تحديث', type: 'date', default: 'today' },
+      { key: 'notes', label: 'ملاحظات', type: 'textarea', rows: 2 },
+    ],
+  },
+  {
+    id: 'needy', name: 'الطلاب المعسرون', group: 'الرعاية الاجتماعية',
+    desc: 'حصر الطلاب المعسرين واحتياجاتهم وما يستفيدون منه.',
+    title: 'student', meta: ['cause', 'status'], statusKey: 'status', closedValues: ['متوقف'],
+    fields: [
+      { key: 'student', label: 'الطالب', type: 'student', required: true },
+      { key: 'date', label: 'تاريخ الحصر', type: 'date', default: 'today' },
+      { key: 'cause', label: 'سبب الإعسار', type: 'select', options: ['دخل محدود','مستفيد من الضمان الاجتماعي','وفاة العائل','فقدان العائل لعمله','مرض العائل','أسرة كبيرة العدد','أخرى'] },
+      { key: 'familySize', label: 'عدد أفراد الأسرة', type: 'number' },
+      { key: 'situation', label: 'وصف الوضع', type: 'textarea', rows: 2 },
+      { key: 'needs', label: 'الاحتياجات', type: 'textarea', rows: 2 },
+      { key: 'benefits', label: 'يستفيد من', type: 'text', placeholder: 'صندوق الطالب، جمعية خيرية…' },
+      { key: 'status', label: 'الحالة', type: 'select', options: ['قيد الدراسة','معتمد','متوقف'], default: 'قيد الدراسة' },
+      { key: 'notes', label: 'ملاحظات', type: 'textarea', rows: 2 },
+    ],
+  },
+  {
+    id: 'lowAchievers', name: 'المتأخرون دراسيًا', group: 'الرعاية الاجتماعية',
+    desc: 'الطلاب المتأخرون دراسيًا وخطط دعمهم ومتابعتها.',
+    title: 'student', meta: ['term', 'subjects', 'progress', 'nextFollow'],
+    fields: [
+      { key: 'student', label: 'الطالب', type: 'student', required: true },
+      { key: 'term', label: 'الفترة', type: 'select', options: TERMS },
+      { key: 'subjects', label: 'المواد المتأخر فيها', type: 'text' },
+      { key: 'average', label: 'المعدل / النسبة', type: 'text' },
+      { key: 'causes', label: 'الأسباب المحتملة', type: 'textarea', rows: 2 },
+      { key: 'plan', label: 'خطة الدعم', type: 'textarea' },
+      { key: 'owner', label: 'المسؤول عن المتابعة', type: 'text', placeholder: 'معلم المادة، الأخصائي…' },
+      { key: 'progress', label: 'نتيجة المتابعة', type: 'select', options: ['تحسّن','ثابت','تراجع'] },
+      { key: 'nextFollow', label: 'موعد المتابعة', type: 'date', followup: true },
+      { key: 'notes', label: 'ملاحظات', type: 'textarea', rows: 2 },
+    ],
+  },
+  {
+    id: 'excellent', name: 'المتفوقون', group: 'الرعاية الاجتماعية',
+    desc: 'الطلاب المتفوقون ومجالات تفوقهم وتكريمهم.',
+    title: 'student', meta: ['field', 'term', 'average'],
+    fields: [
+      { key: 'student', label: 'الطالب', type: 'student', required: true },
+      { key: 'term', label: 'الفترة', type: 'select', options: TERMS },
+      { key: 'field', label: 'مجال التفوق', type: 'select', options: ['دراسي','علمي وابتكار','رياضي','فني','ثقافي وأدبي','قيادي'] },
+      { key: 'average', label: 'المعدل / النسبة', type: 'text' },
+      { key: 'achievements', label: 'الإنجازات', type: 'textarea', rows: 2 },
+      { key: 'honor', label: 'التكريم والبرامج', type: 'textarea', rows: 2 },
+      { key: 'notes', label: 'ملاحظات', type: 'textarea', rows: 2 },
     ],
   },
   {

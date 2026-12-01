@@ -73,11 +73,21 @@
   <button class="btn ghost" data-close>إلغاء</button>
 </dialog>
 
+<dialog id="importer" class="picker importer">
+  <h2>استيراد قائمة الطلاب</h2>
+  <div id="impBody"></div>
+  <div class="tools" style="margin-top:16px;justify-content:flex-end">
+    <button class="btn ghost" data-close>إلغاء</button>
+    <button class="btn primary" id="impGo">استيراد</button>
+  </div>
+</dialog>
+
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="printArea" aria-hidden="true"></div>
 
 <script src="drawers.js"></script>
 <script src="sync.js"></script>
+<script src="import.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

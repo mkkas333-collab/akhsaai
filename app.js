@@ -1,7 +1,7 @@
 /* خزانة الأخصائي — كل البيانات تُحفظ في متصفح هذا الجهاز (IndexedDB) ولا تُرسل لأي مكان. */
 'use strict';
 
-const APP_VERSION = '1.1.1';
+const APP_VERSION = '1.2.0';
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const today = () => new Date().toISOString().slice(0, 10);
@@ -52,8 +52,17 @@ let settings = { school: '', specialist: '', year: '', lastBackup: null, theme: 
 let route = { view: 'home' };
 let editing = null;        // { drawer, record, pendingFiles: [], removedFiles: [] }
 
-const students = () => records.filter((r) => r.drawer === 'students').sort((a, b) => (a.data.name || '').localeCompare(b.data.name || '', 'ar'));
+const students = () => records.filter((r) => r.drawer === 'students').sort(byClassName);
+function byClassName(a, b) {
+  return gradeRank(a.data.grade) - gradeRank(b.data.grade)
+    || String(a.data.section || '').localeCompare(String(b.data.section || ''), 'ar', { numeric: true })
+    || (a.data.name || '').localeCompare(b.data.name || '', 'ar');
+}
 const studentName = (id) => records.find((r) => r.id === id)?.data.name || 'طالب محذوف';
+const gradeRank = (g) => { const i = GRADES.indexOf(g); return i < 0 ? 99 : i; };
+const classOf = (s) => s ? [s.data.grade, s.data.section].filter(Boolean).join(' / ') : '';
+const studentClass = (id) => classOf(records.find((r) => r.id === id));
+const studentLabel = (s) => s.data.name + (classOf(s) ? ' — ' + classOf(s) : '') + (s.data.studentNo ? ' — ' + s.data.studentNo : '');
 
 async function load() {
   records = await DB.all('records');
@@ -106,10 +115,11 @@ function cardHTML(r, { showDrawer = false } = {}) {
     return `<span>${esc(f.label)}: ${esc(v)}</span>`;
   }).join('');
   const files = fileCounts[r.id] ? `<span class="clip">📎 ${fileCounts[r.id]}</span>` : '';
+  const cls = r.studentId && studentClass(r.studentId) ? `<span class="chip">${esc(studentClass(r.studentId))}</span>` : '';
   return `<li class="card" tabindex="0" data-open="${r.id}">
     <span class="t">${esc(recordTitle(r))}</span>
     <span class="d">${showDrawer ? esc(d.name) : esc(fmtDate(r.updatedAt?.slice(0, 10)))}</span>
-    <span class="m">${metas}${files}</span>
+    <span class="m">${cls}${metas}${files}</span>
   </li>`;
 }
 
@@ -174,7 +184,7 @@ function viewHome() {
       </section>
       <section class="panel"><h2>آخر ما عدّلته</h2>
         ${recent.length ? `<ul class="cards">${recent.map((r) => cardHTML(r, { showDrawer: true })).join('')}</ul>`
-          : '<p class="empty">الخزانة فارغة. ابدأ بإضافة طلابك في درج «بطاقات الطلاب»، ثم اربط بهم بقية السجلات.</p><button class="btn primary" data-new="students">إضافة أول طالب</button>'}
+          : '<p class="empty">الخزانة فارغة. ابدأ باستيراد قائمة طلاب المدرسة من ملف Excel في درج «سجل طلاب المدرسة»، ثم اربط بهم بقية السجلات.</p><button class="btn primary" data-drawer="students">فتح سجل طلاب المدرسة</button>'}
       </section>
     </div>`;
 }
@@ -188,13 +198,16 @@ function viewDrawer(id) {
   for (const [k, v] of Object.entries(filt)) if (v) list = list.filter((r) => r.data[k] === v);
   if (route.student) list = list.filter((r) => r.studentId === route.student);
   if (q) list = list.filter((r) => searchText(r).includes(q));
-  list.sort((a, b) => recordDate(b).localeCompare(recordDate(a)) || (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+  if (id === 'students') list.sort(byClassName);
+  else list.sort((a, b) => recordDate(b).localeCompare(recordDate(a)) || (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+  const shown = list.length > 400 && !q && !Object.values(filt).some(Boolean) ? list.slice(0, 400) : list;
   const hasStudent = d.fields.some((f) => f.type === 'student');
 
   return `
     <div class="view-head">
       <div class="grow"><h1>${esc(d.name)}</h1><p class="lead" style="margin:0">${esc(d.desc)}</p></div>
       <div class="tools">
+        ${d.importable ? '<label class="btn">استيراد من Excel<input type="file" accept=".xlsx,.xls,.csv" data-action-file="import" hidden></label>' : ''}
         <button class="btn" data-action="csv">تصدير إلى Excel</button>
         <button class="btn" data-action="printList">طباعة السجل</button>
         <button class="btn primary" data-new="${id}">إضافة إلى ${esc(d.name)}</button>
@@ -202,10 +215,10 @@ function viewDrawer(id) {
     </div>
     <div class="filters">
       <input type="search" data-filter-q placeholder="بحث داخل هذا الدرج" value="${esc(q)}">
-      ${hasStudent ? `<select data-filter-student><option value="">كل الطلاب</option>${students().map((s) => `<option value="${s.id}" ${route.student === s.id ? 'selected' : ''}>${esc(s.data.name)}</option>`).join('')}</select>` : ''}
+      ${hasStudent ? `<select data-filter-student><option value="">كل الطلاب</option>${students().map((s) => `<option value="${s.id}" ${route.student === s.id ? 'selected' : ''}>${esc(studentLabel(s))}</option>`).join('')}</select>` : ''}
       ${selects.map((f) => `<select data-filter="${f.key}"><option value="">${esc(f.label)}: الكل</option>${f.options.map((o) => `<option ${filt[f.key] === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`).join('')}
     </div>
-    ${list.length ? `<ul class="cards">${list.map((r) => cardHTML(r)).join('')}</ul>`
+    ${list.length ? `<p class="hint" style="margin:0 0 8px">${list.length} سجل${shown.length < list.length ? ' (يُعرض أول 400، استخدم البحث أو التصفية)' : ''}</p><ul class="cards">${shown.map((r) => cardHTML(r)).join('')}</ul>`
       : `<p class="empty">${records.some((r) => r.drawer === id) ? 'لا نتائج مطابقة للبحث أو التصفية.' : 'الدرج فارغ.'}</p>`}`;
 }
 
@@ -320,8 +333,10 @@ function fieldHTML(f, v) {
     if (v && !opts.includes(v)) opts.push(v);
     input = `<select id="${id}" name="${f.key}"><option value="">—</option>${opts.map((o) => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
   } else if (f.type === 'student') {
-    input = `<div class="student-pick"><select id="${id}" name="${f.key}"><option value="">اختر الطالب</option>${students().map((s) => `<option value="${s.id}" ${s.id === v ? 'selected' : ''}>${esc(s.data.name)}${s.data.grade ? ' — ' + esc(s.data.grade) : ''}</option>`).join('')}</select>
-      <button type="button" class="btn small" data-quick-student>طالب جديد</button></div>`;
+    const cur = v ? records.find((r) => r.id === v) : null;
+    input = `<div class="student-pick"><input id="${id}" name="${f.key}" list="studentList" autocomplete="off" placeholder="اكتب اسم الطالب أو رقمه" value="${esc(cur ? studentLabel(cur) : '')}" data-student-input>
+      <button type="button" class="btn small" data-quick-student>طالب جديد</button></div>
+      <datalist id="studentList">${students().map((s) => `<option value="${esc(studentLabel(s))}"></option>`).join('')}</datalist>`;
   } else {
     input = `<input id="${id}" name="${f.key}" type="${f.type}" value="${esc(v)}" placeholder="${esc(f.placeholder || '')}" ${f.type === 'number' ? 'min="0" inputmode="numeric"' : ''}>`;
   }
@@ -371,7 +386,12 @@ function readForm() {
   const data = {};
   for (const f of d.fields) {
     const el = $(`[name="${f.key}"]`, $('#edBody'));
-    const v = el ? el.value.trim() : '';
+    let v = el ? el.value.trim() : '';
+    if (f.type === 'student' && v) {
+      const s = students().find((x) => studentLabel(x) === v) || (students().filter((x) => x.data.name === v).length === 1 ? students().find((x) => x.data.name === v) : null);
+      if (!s) throw new Error(`اختر الطالب من القائمة المقترحة في حقل «${f.label}»`);
+      v = s.id;
+    }
     if (v !== '') data[f.key] = f.type === 'number' ? Number(v) : v;
   }
   return data;
@@ -379,7 +399,8 @@ function readForm() {
 
 async function saveEditor() {
   const d = drawerById[editing.drawer];
-  const data = readForm();
+  let data;
+  try { data = readForm(); } catch (e) { toast(e.message); return; }
   const missing = d.fields.find((f) => f.required && !data[f.key]);
   if (missing) { toast(`حقل «${missing.label}» مطلوب`); $('#f_' + missing.key).focus(); return; }
   const now = new Date().toISOString();
@@ -435,11 +456,18 @@ function recordDL(r) {
   return `<dl>${d.fields.filter((f) => r.data[f.key] !== undefined && r.data[f.key] !== '').map((f) => `<dt>${esc(f.label)}</dt><dd>${esc(displayValue(f, r.data[f.key]))}</dd>`).join('')}</dl>`;
 }
 function printRecord(r) { doPrint(printHead(drawerById[r.drawer].name) + recordDL(r) + printSign()); }
+const CLASS_COL = { key: '__class', label: 'الصف / الشعبة', type: 'class' };
+function withClass(fields) {
+  const i = fields.findIndex((f) => f.type === 'student');
+  return i < 0 ? fields : [...fields.slice(0, i + 1), CLASS_COL, ...fields.slice(i + 1)];
+}
+function cellValue(f, r) { return f.type === 'class' ? studentClass(r.studentId) : displayValue(f, r.data[f.key]); }
 function printList(drawerId) {
   const d = drawerById[drawerId];
   const list = records.filter((r) => r.drawer === drawerId).sort((a, b) => recordDate(a).localeCompare(recordDate(b)));
-  const cols = d.fields.filter((f) => f.type !== 'textarea').slice(0, 7);
-  doPrint(printHead('سجل ' + d.name) + `<table><thead><tr><th>م</th>${cols.map((f) => `<th>${esc(f.label)}</th>`).join('')}</tr></thead><tbody>${list.map((r, i) => `<tr><td>${i + 1}</td>${cols.map((f) => `<td>${esc(displayValue(f, r.data[f.key]))}</td>`).join('')}</tr>`).join('')}</tbody></table>` + printSign());
+  if (drawerId === 'students') list.sort(byClassName);
+  const cols = withClass(d.fields.filter((f) => f.type !== 'textarea')).slice(0, 8);
+  doPrint(printHead('سجل ' + d.name) + `<table><thead><tr><th>م</th>${cols.map((f) => `<th>${esc(f.label)}</th>`).join('')}</tr></thead><tbody>${list.map((r, i) => `<tr><td>${i + 1}</td>${cols.map((f) => `<td>${esc(cellValue(f, r))}</td>`).join('')}</tr>`).join('')}</tbody></table>` + printSign());
 }
 function printStudent(id) {
   const s = records.find((r) => r.id === id);
@@ -458,8 +486,9 @@ function exportCSV(drawerId) {
   const d = drawerById[drawerId];
   const list = records.filter((r) => r.drawer === drawerId);
   const cell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const rows = [d.fields.map((f) => cell(f.label)).join(',')]
-    .concat(list.map((r) => d.fields.map((f) => cell(displayValue(f, r.data[f.key]))).join(',')));
+  const cols = withClass(d.fields);
+  const rows = [cols.map((f) => cell(f.label)).join(',')]
+    .concat(list.map((r) => cols.map((f) => cell(cellValue(f, r))).join(',')));
   download(`${d.name} - ${today()}.csv`, '﻿' + rows.join('\r\n'), 'text/csv;charset=utf-8');
 }
 
@@ -548,12 +577,12 @@ document.addEventListener('click', async (e) => {
     const s = { id: uid(), drawer: 'students', data: { name: name.trim() }, studentId: null, createdAt: now, updatedAt: now };
     await DB.put('records', s);
     records.push(s);
-    const sel = t.previousElementSibling;
-    sel.insertAdjacentHTML('beforeend', `<option value="${s.id}">${esc(s.data.name)}</option>`);
-    sel.value = s.id;
+    const inp = t.previousElementSibling;
+    $('#studentList').insertAdjacentHTML('beforeend', `<option value="${esc(studentLabel(s))}"></option>`);
+    inp.value = studentLabel(s);
     renderCabinet();
     Sync.schedule();
-    toast('أُضيف الطالب. أكمل بطاقته لاحقًا من درج «بطاقات الطلاب».');
+    toast('أُضيف الطالب. أكمل بياناته لاحقًا من «سجل طلاب المدرسة».');
   } else if (t.hasAttribute('data-close')) t.closest('dialog').close();
   else if (t.dataset.action) {
     const a = t.dataset.action;
@@ -592,6 +621,7 @@ document.addEventListener('change', (e) => {
   else if (t.matches('[data-filter-student]')) { route.student = t.value || null; render(); }
   else if (t.matches('[data-add-for]') && t.value) { openEditor(t.value, null, studentPreset(t.value)); t.value = ''; }
   else if (t.matches('[data-action-file="restore"]') && t.files[0]) restore(t.files[0]);
+  else if (t.matches('[data-action-file="import"]') && t.files[0]) { Importer.open(t.files[0]); t.value = ''; }
   else if (t.id === 'fileInput') { addFiles(t.files); t.value = ''; }
 });
 let qTimer;
@@ -605,9 +635,10 @@ document.addEventListener('input', (e) => {
     qTimer = setTimeout(() => { if (q) { route = { view: 'search', q }; render(); } else go({ view: 'home' }); }, 250);
   }
 });
+$('#impGo').addEventListener('click', () => Importer.run());
 $('#editorForm').addEventListener('submit', (e) => { e.preventDefault(); saveEditor(); });
 $('#edDelete').addEventListener('click', deleteRecord);
-$('#edPrint').addEventListener('click', () => printRecord({ ...editing.record, data: readForm() }));
+$('#edPrint').addEventListener('click', () => { try { printRecord({ ...editing.record, data: readForm() }); } catch (e) { toast(e.message); } });
 $('#quickAdd').addEventListener('click', () => {
   if (route.view === 'drawer') openEditor(route.drawer, null);
   else pickDrawer();
