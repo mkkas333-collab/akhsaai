@@ -1,7 +1,7 @@
 /* خزانة الأخصائي — كل البيانات تُحفظ في متصفح هذا الجهاز (IndexedDB) ولا تُرسل لأي مكان. */
 'use strict';
 
-const APP_VERSION = '1.2.0';
+const APP_VERSION = '1.3.0';
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const today = () => new Date().toISOString().slice(0, 10);
@@ -60,7 +60,12 @@ function byClassName(a, b) {
 }
 const studentName = (id) => records.find((r) => r.id === id)?.data.name || 'طالب محذوف';
 const gradeRank = (g) => { const i = GRADES.indexOf(g); return i < 0 ? 99 : i; };
-const classOf = (s) => s ? [s.data.grade, s.data.section].filter(Boolean).join(' / ') : '';
+const classOf = (s) => {
+  if (!s) return '';
+  const r = gradeRank(s.data.grade);
+  if (r < 12 && s.data.section) return `${r + 1}/${s.data.section}`;
+  return [s.data.grade, s.data.section].filter(Boolean).join(' / ');
+};
 const studentClass = (id) => classOf(records.find((r) => r.id === id));
 const studentLabel = (s) => s.data.name + (classOf(s) ? ' — ' + classOf(s) : '') + (s.data.studentNo ? ' — ' + s.data.studentNo : '');
 
@@ -209,7 +214,7 @@ function viewDrawer(id) {
       <div class="tools">
         ${d.importable ? '<label class="btn">استيراد من Excel<input type="file" accept=".xlsx,.xls,.csv" data-action-file="import" hidden></label>' : ''}
         <button class="btn" data-action="csv">تصدير إلى Excel</button>
-        <button class="btn" data-action="printList">طباعة السجل</button>
+        ${d.form ? '<button class="btn" data-action="printForm">طباعة بنموذج السجل</button>' : '<button class="btn" data-action="printList">طباعة السجل</button>'}
         <button class="btn primary" data-new="${id}">إضافة إلى ${esc(d.name)}</button>
       </div>
     </div>
@@ -327,7 +332,8 @@ function fieldHTML(f, v) {
   const req = f.required ? ' <span class="req">*</span>' : '';
   const wide = f.type === 'textarea' ? ' wide' : '';
   let input;
-  if (f.type === 'textarea') input = `<textarea id="${id}" name="${f.key}" rows="${f.rows || 3}" placeholder="${esc(f.placeholder || '')}">${esc(v)}</textarea>`;
+  const sugg = f.suggest ? `<datalist id="dl_${f.key}">${f.suggest.map((o) => `<option value="${esc(o)}"></option>`).join('')}</datalist>` : '';
+  if (f.type === 'textarea') input = `<textarea id="${id}" name="${f.key}" rows="${f.rows || 3}" placeholder="${esc(f.placeholder || '')}">${esc(v)}</textarea>${f.suggest ? `<select class="suggest" data-suggest-for="${id}"><option value="">اختر صيغة جاهزة…</option>${f.suggest.map((o) => `<option>${esc(o)}</option>`).join('')}</select>` : ''}`;
   else if (f.type === 'select') {
     const opts = [...f.options];
     if (v && !opts.includes(v)) opts.push(v);
@@ -338,7 +344,7 @@ function fieldHTML(f, v) {
       <button type="button" class="btn small" data-quick-student>طالب جديد</button></div>
       <datalist id="studentList">${students().map((s) => `<option value="${esc(studentLabel(s))}"></option>`).join('')}</datalist>`;
   } else {
-    input = `<input id="${id}" name="${f.key}" type="${f.type}" value="${esc(v)}" placeholder="${esc(f.placeholder || '')}" ${f.type === 'number' ? 'min="0" inputmode="numeric"' : ''}>`;
+    input = `<input id="${id}" name="${f.key}" type="${f.type}" value="${esc(v)}" placeholder="${esc(f.placeholder || '')}" ${f.suggest ? `list="dl_${f.key}" autocomplete="off"` : ''} ${f.type === 'number' ? 'min="0" inputmode="numeric"' : ''}>${sugg}`;
   }
   return `<div class="field${wide}"><label for="${id}">${esc(f.label)}${req}</label>${input}</div>`;
 }
@@ -469,6 +475,20 @@ function printList(drawerId) {
   const cols = withClass(d.fields.filter((f) => f.type !== 'textarea')).slice(0, 8);
   doPrint(printHead('سجل ' + d.name) + `<table><thead><tr><th>م</th>${cols.map((f) => `<th>${esc(f.label)}</th>`).join('')}</tr></thead><tbody>${list.map((r, i) => `<tr><td>${i + 1}</td>${cols.map((f) => `<td>${esc(cellValue(f, r))}</td>`).join('')}</tr>`).join('')}</tbody></table>` + printSign());
 }
+function printForm(drawerId) {
+  const d = drawerById[drawerId];
+  const list = records.filter((r) => r.drawer === drawerId).sort((a, b) => {
+    const sa = records.find((x) => x.id === a.studentId), sb = records.find((x) => x.id === b.studentId);
+    return (sa && sb) ? byClassName(sa, sb) : 0;
+  });
+  const year = settings.year ? `للعام الدراسي ${esc(settings.year)}م` : '';
+  doPrint(`<style>@page { size: A4 landscape; margin: 14mm; }</style>
+    <div class="form-head"><div class="fh-school">${esc(settings.school || '')}</div>
+      <div class="fh-title"><b>سجل الرعاية الطلابية</b><b>الرعاية ${esc(d.form)}</b><b>${year}</b></div><div></div></div>
+    <table class="form-table"><thead><tr><th style="width:4%">م</th><th style="width:26%">اسم الطالب</th><th style="width:15%">الحالة</th><th style="width:9%">الصف</th><th>الرعاية المقدمة له</th></tr></thead>
+    <tbody>${list.map((r, i) => `<tr><td>${i + 1}</td><td>${esc(studentName(r.studentId))}</td><td>${esc(r.data.condition || '')}</td><td>${esc(studentClass(r.studentId))}</td><td>${esc(r.data.care || '')}</td></tr>`).join('')}</tbody></table>
+    <div class="form-sign"><div><b>يعتمد الأخصائي الاجتماعي</b><br><b>يعتمد المشرف</b></div><div><b>يعتمد مدير المدرسة</b></div></div>`);
+}
 function printStudent(id) {
   const s = records.find((r) => r.id === id);
   const linked = records.filter((r) => r.studentId === id).sort((a, b) => recordDate(a).localeCompare(recordDate(b)));
@@ -510,9 +530,30 @@ async function restore(file) {
   let data;
   try { data = JSON.parse(await file.text()); } catch { toast('الملف غير صالح'); return; }
   if (data.app !== 'akhsaai' || !Array.isArray(data.records)) { toast('هذا الملف ليس نسخة من خزانة الأخصائي'); return; }
-  const replace = confirm(`النسخة تحتوي ${data.records.length} سجلًا.\n\nموافق = استبدال كل البيانات الحالية بالنسخة\nإلغاء = دمج النسخة مع البيانات الحالية`);
+  const replace = data.mode === 'merge' ? false : confirm(`النسخة تحتوي ${data.records.length} سجلًا.\n\nموافق = استبدال كل البيانات الحالية بالنسخة\nإلغاء = دمج النسخة مع البيانات الحالية`);
   if (replace) { await DB.clear('records'); await DB.clear('files'); }
-  for (const r of data.records) await DB.put('records', r);
+  toast('جارٍ الإدخال…');
+  const remap = {};
+  if (!replace) {
+    const byNo = new Map(students().filter((s) => s.data.studentNo).map((s) => [s.data.studentNo, s]));
+    for (const r of data.records) {
+      if (r.drawer !== 'students' || !r.data.studentNo) continue;
+      const cur = byNo.get(r.data.studentNo);
+      if (cur && cur.id !== r.id) remap[r.id] = cur.id;
+    }
+  }
+  for (const r of data.records) {
+    if (remap[r.id]) continue;
+    if (r.studentId && remap[r.studentId]) {
+      const old = r.studentId; r.studentId = remap[old];
+      for (const k of Object.keys(r.data)) if (r.data[k] === old) r.data[k] = remap[old];
+    }
+    await DB.put('records', r);
+  }
+  if (!replace && data.settings) {
+    for (const k of ['school', 'year']) if (!settings[k] && data.settings[k]) settings[k] = data.settings[k];
+    await saveSettings();
+  }
   for (const f of data.files || []) {
     const bin = Uint8Array.from(atob(f.data), (c) => c.charCodeAt(0));
     await DB.put('files', { id: f.id, recordId: f.recordId, name: f.name, type: f.type, size: f.size, addedAt: f.addedAt, blob: new Blob([bin], { type: f.type }) });
@@ -589,6 +630,7 @@ document.addEventListener('click', async (e) => {
     if (a === 'backup') backup();
     else if (a === 'csv') exportCSV(route.drawer);
     else if (a === 'printList') printList(route.drawer);
+    else if (a === 'printForm') printForm(route.drawer);
     else if (a === 'printStudent') printStudent(t.dataset.id);
     else if (a === 'saveSettings') {
       settings.school = $('#sSchool').value.trim();
@@ -623,6 +665,7 @@ document.addEventListener('change', (e) => {
   else if (t.matches('[data-action-file="restore"]') && t.files[0]) restore(t.files[0]);
   else if (t.matches('[data-action-file="import"]') && t.files[0]) { Importer.open(t.files[0]); t.value = ''; }
   else if (t.id === 'fileInput') { addFiles(t.files); t.value = ''; }
+  else if (t.matches('[data-suggest-for]') && t.value) { $('#' + t.dataset.suggestFor).value = t.value; t.value = ''; }
 });
 let qTimer;
 document.addEventListener('input', (e) => {

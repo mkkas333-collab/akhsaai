@@ -177,6 +177,8 @@ h2 { font-size: 1.15rem; margin: 0; }
 .imp-preview th, .imp-preview td { padding: 6px 10px; border-bottom: 1px solid var(--line); text-align: start; white-space: nowrap; }
 .imp-preview th { background: var(--paper); font-weight: 600; }
 
+.field select.suggest { margin-top: 6px; font-size: .88rem; color: var(--muted); }
+
 /* الإعدادات */
 .settings-grid { display: grid; gap: 18px; max-width: 760px; }
 .settings-grid .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -215,6 +217,13 @@ h2 { font-size: 1.15rem; margin: 0; }
   #printArea dd { margin: 2px 0 0; white-space: pre-wrap; }
   #printArea table { width: 100%; border-collapse: collapse; font-size: 10.5pt; }
   #printArea th, #printArea td { border: 1px solid #555; padding: 4px 6px; text-align: start; vertical-align: top; }
+  #printArea .form-head { display: grid; grid-template-columns: 1fr 1.4fr 1fr; align-items: center; margin-bottom: 14px; }
+  #printArea .fh-school { font-weight: 700; text-decoration: underline; font-size: 14pt; }
+  #printArea .fh-title { text-align: center; display: grid; gap: 4px; font-size: 14pt; text-decoration: underline; }
+  #printArea .form-table td, #printArea .form-table th { text-align: center; vertical-align: middle; padding: 6px; font-size: 11.5pt; }
+  #printArea .form-table tr { break-inside: avoid; }
+  #printArea .form-table thead { display: table-header-group; }
+  #printArea .form-sign { display: flex; justify-content: space-between; margin-top: 22px; padding: 0 30px; line-height: 1.6; }
   #printArea .sign { margin-top: 40px; display: flex; justify-content: space-between; }
 }
 .btn.sync { font-size: .9rem; }

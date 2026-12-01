@@ -25,7 +25,8 @@ const Importer = {
         await loadScript('vendor/xlsx.full.min.js');
         const wb = XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: true });
         this.sheets = wb;
-        this.sheetName = wb.SheetNames[0];
+        const score = (n) => { const rows = XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, defval: '' }); return rows.slice(0, 15).some((r) => r.some((c) => /اسم|name/i.test(String(c)))) ? rows.length : 0; };
+        this.sheetName = [...wb.SheetNames].sort((a, b) => score(b) - score(a))[0];
         this.setTable(XLSX.utils.sheet_to_json(wb.Sheets[this.sheetName], { header: 1, defval: '', raw: true }));
       }
     } catch (e) {
@@ -68,7 +69,9 @@ const Importer = {
       if (!name) continue;
       const data = { name };
       let { grade, section } = normGrade(get('grade'));
-      const sec = toLatin(get('section'));
+      let sec = toLatin(get('section'));
+      const sm = sec.match(/^(\d+)\s*[\/\-]\s*(\w+)$/);
+      if (sm) { if (!grade) grade = GRADES[Number(sm[1]) - 1]; sec = sm[2]; }
       if (sec) section = sec;
       if (grade) data.grade = grade;
       if (section) data.section = section;
@@ -116,7 +119,7 @@ const Importer = {
         await DB.put('records', { ...cur, data: { ...cur.data, ...d }, updatedAt: now });
         updated++;
       } else {
-        await DB.put('records', { id: uid(), drawer: 'students', data: d, studentId: null, createdAt: now, updatedAt: now });
+        await DB.put('records', { id: d.studentNo ? 'stu-' + d.studentNo : uid(), drawer: 'students', data: d, studentId: null, createdAt: now, updatedAt: now });
         added++;
       }
     }
